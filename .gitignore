@@ -31,3 +31,8 @@ data/index/
 data/embeddings/
 *.sqlite
 *.db
+
+# generated outputs and run artifacts
+support_tickets/output.csv
+code/transcript.log
+*.log
