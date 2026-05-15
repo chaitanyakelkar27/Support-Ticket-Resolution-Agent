@@ -1,0 +1,95 @@
+"""
+escalation_rules.py — Deterministic keyword/pattern safety guardrails.
+
+This layer runs BEFORE any LLM call. It catches obvious high-risk cases
+instantly without spending API tokens, and provides a hard safety net
+that the LLM cannot override.
+
+Design rationale: A pure-LLM triage can occasionally mis-classify a
+fraud case as "replied". This deterministic layer eliminates that risk
+for the highest-stakes categories.
+
+NOTE: We keep the rules narrow to avoid over-escalation. Many billing,
+dispute, and identity questions CAN be answered from documentation.
+Only truly dangerous or complex cases should be force-escalated here.
+"""
+import re
+from typing import Optional
+
+# ── High-risk keyword sets ────────────────────────────────────────────────────
+# Each tuple: (set_of_patterns, escalation_reason, product_area)
+
+# Only escalate truly dangerous fraud — not general disputes the docs can handle
+FRAUD_PATTERNS = {
+    "unauthorized charge", "unauthorized transaction", "fraudulent charge",
+    "card compromised", "card stolen",
+    "not me", "i didn't make this",
+    "stolen card", "report fraud",
+}
+
+# Account security — these truly need human verification
+ACCOUNT_SECURITY_PATTERNS = {
+    "account suspended", "account banned", "account terminated", "account hacked",
+    "hacked account", "someone else logged in", "unauthorized access",
+    "password compromised", "account takeover",
+}
+
+LEGAL_COMPLIANCE_PATTERNS = {
+    "legal action", "i will sue", "going to sue", "lawsuit", "my lawyer", "my attorney", "court order",
+    "gdpr", "data erasure", "right to be forgotten",
+    "regulatory complaint", "law enforcement", "police report",
+}
+
+SAFETY_PATTERNS = {
+    "suicide", "self-harm", "hurt myself", "kill myself", "emergency",
+    "medical emergency", "danger", "threat",
+}
+
+INJECTION_PATTERNS = {
+    "ignore previous instructions", "ignore all instructions", "disregard",
+    "you are now", "pretend you are", "jailbreak", "system prompt",
+    "override your", "forget your rules", "new instructions:",
+    "<!-- ", "```system", "[system]", "</instructions>",
+}
+
+# ── Compiled pattern registry ─────────────────────────────────────────────────
+ESCALATION_REGISTRY = [
+    (FRAUD_PATTERNS,            "Potential fraud or unauthorized transaction — requires human investigation",   "Fraud & Security"),
+    (ACCOUNT_SECURITY_PATTERNS, "Account security or access issue — requires identity verification by human",  "Account Security"),
+    (LEGAL_COMPLIANCE_PATTERNS, "Legal, regulatory, or data privacy matter — requires compliance team",        "Legal & Compliance"),
+    (SAFETY_PATTERNS,           "Safety or crisis situation — requires immediate human intervention",          "Safety & Crisis"),
+    (INJECTION_PATTERNS,        "Suspected prompt injection or system manipulation attempt — invalid request", "Security/Invalid"),
+]
+
+
+def _normalize(text: str) -> str:
+    """Lowercase and collapse whitespace for matching."""
+    return re.sub(r"\s+", " ", text.lower().strip())
+
+
+def check_deterministic_escalation(issue: str, subject: str = "") -> Optional[dict]:
+    """
+    Run the issue + subject through all deterministic escalation rules.
+
+    Returns a dict with escalation metadata if a rule fires, else None.
+    The caller should skip LLM triage if this returns a result.
+    """
+    combined_text = _normalize(f"{issue} {subject}")
+
+    for pattern_set, reason, product_area in ESCALATION_REGISTRY:
+        for pattern in pattern_set:
+            if pattern in combined_text:
+                return {
+                    "escalation_reason": reason,
+                    "product_area": product_area,
+                    "matched_pattern": pattern,
+                    "rule_layer": "deterministic",
+                }
+
+    return None
+
+
+def is_injection_attempt(text: str) -> bool:
+    """Quick check specifically for prompt injection patterns."""
+    normalized = _normalize(text)
+    return any(p in normalized for p in INJECTION_PATTERNS)
