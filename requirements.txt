@@ -1,0 +1,21 @@
+# Multi-Domain Support Triage Agent — Python Dependencies
+# Pin versions for determinism and reproducibility (evaluation requirement)
+
+# ── Groq SDK ──────────────────────────────────────────────────────────────────
+groq>=0.9.0
+
+# ── TF-IDF retrieval (lightweight, no GPU/heavy-CPU needed) ──────────────────
+scikit-learn>=1.4.0
+
+# ── Document parsing ──────────────────────────────────────────────────────────
+beautifulsoup4>=4.12.0
+lxml>=5.0.0         # fast HTML parser for BeautifulSoup
+pypdf>=4.0.0        # lightweight PDF text extraction
+
+# ── Data handling ─────────────────────────────────────────────────────────────
+pandas>=2.0.0,<3.0.0
+numpy>=1.26.0,<2.0.0   # pinned below 2.0 for faiss-cpu compatibility
+
+# ── Environment & utilities ───────────────────────────────────────────────────
+python-dotenv>=1.0.0
+tqdm>=4.66.0            # progress bars during embedding
