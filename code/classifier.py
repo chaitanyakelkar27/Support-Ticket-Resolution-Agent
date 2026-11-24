@@ -17,6 +17,7 @@ from config import (
     DOMAIN_UNKNOWN,
 )
 from json_utils import parse_json_object
+from llm_utils import call_with_retry
 from prompts import TRIAGE_SYSTEM_PROMPT, TRIAGE_USER_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -76,14 +77,17 @@ class Classifier:
         )
 
         try:
-            response = self.client.chat.completions.create(
-                model=GROQ_MODEL,
-                messages=[
-                    {"role": "system", "content": TRIAGE_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_message},
-                ],
-                temperature=LLM_TEMPERATURE,
-                max_tokens=MAX_TOKENS_TRIAGE,
+            response = call_with_retry(
+                lambda: self.client.chat.completions.create(
+                    model=GROQ_MODEL,
+                    messages=[
+                        {"role": "system", "content": TRIAGE_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_message},
+                    ],
+                    temperature=LLM_TEMPERATURE,
+                    max_tokens=MAX_TOKENS_TRIAGE,
+                ),
+                what="Triage call",
             )
             raw_text = response.choices[0].message.content.strip()
             logger.debug(f"Triage raw response: {raw_text[:300]}")

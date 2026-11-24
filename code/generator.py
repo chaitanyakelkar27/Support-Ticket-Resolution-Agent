@@ -17,6 +17,7 @@ from groq import Groq
 
 from config import GROQ_MODEL, MAX_TOKENS_GENERATION, LLM_TEMPERATURE
 from json_utils import parse_json_object
+from llm_utils import call_with_retry
 from prompts import GENERATION_SYSTEM_PROMPT, GENERATION_USER_PROMPT, ESCALATION_RESPONSE_TEMPLATE
 
 logger = logging.getLogger(__name__)
@@ -70,14 +71,17 @@ class Generator:
         )
 
         try:
-            response = self.client.chat.completions.create(
-                model=GROQ_MODEL,
-                messages=[
-                    {"role": "system", "content": GENERATION_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_message},
-                ],
-                temperature=LLM_TEMPERATURE,
-                max_tokens=MAX_TOKENS_GENERATION,
+            response = call_with_retry(
+                lambda: self.client.chat.completions.create(
+                    model=GROQ_MODEL,
+                    messages=[
+                        {"role": "system", "content": GENERATION_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_message},
+                    ],
+                    temperature=LLM_TEMPERATURE,
+                    max_tokens=MAX_TOKENS_GENERATION,
+                ),
+                what="Generation call",
             )
             raw_text = response.choices[0].message.content.strip()
             logger.debug(f"Generation raw response: {raw_text[:300]}")

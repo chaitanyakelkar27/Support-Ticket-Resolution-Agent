@@ -138,7 +138,7 @@ class SupportTriageAgent:
                     else None
                 )
                 # Build a rich query from issue + product area for better retrieval
-                retrieval_query = f"{triage_result.product_area} {issue}"[:512]
+                retrieval_query = f"{triage_result.product_area} {subject} {issue}"[:2000]
 
                 retrieved_chunks = self.retriever.retrieve(
                     query=retrieval_query,

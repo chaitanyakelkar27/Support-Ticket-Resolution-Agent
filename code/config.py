@@ -31,7 +31,8 @@ CORPUS_META_PATH = INDEX_DIR / "corpus_meta.pkl"
 
 # ── Log transcript path ───────────────────────────────────────────────────────
 LOG_DIR = Path.home() / "hackerrank_orchestrate"
-LOG_PATH = LOG_DIR / "log.txt"
+LOG_PATH = LOG_DIR / "log.txt"          # structured per-ticket transcript
+RUN_LOG_PATH = LOG_DIR / "run.log"      # Python logging output (INFO/DEBUG lines)
 
 # ── Model configuration ───────────────────────────────────────────────────────
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")

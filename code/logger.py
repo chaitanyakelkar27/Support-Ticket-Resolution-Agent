@@ -12,12 +12,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
-from config import LOG_PATH, LOG_DIR
+from config import LOG_PATH, LOG_DIR, RUN_LOG_PATH
 
 # ── Python stdlib logging setup ──────────────────────────────────────────────
 
 def setup_logging(verbose: bool = False) -> None:
-    """Configure logging to both stdout and log.txt."""
+    """Configure logging to stdout and run.log (log.txt is reserved for the transcript)."""
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
     level = logging.DEBUG if verbose else logging.INFO
@@ -25,7 +25,7 @@ def setup_logging(verbose: bool = False) -> None:
 
     handlers = [
         logging.StreamHandler(sys.stdout),
-        logging.FileHandler(LOG_PATH, mode="a", encoding="utf-8"),
+        logging.FileHandler(RUN_LOG_PATH, mode="a", encoding="utf-8"),
     ]
 
     logging.basicConfig(level=level, format=fmt, handlers=handlers)
