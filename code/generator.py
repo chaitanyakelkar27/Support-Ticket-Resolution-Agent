@@ -16,6 +16,7 @@ from typing import Dict, Any, List, Optional
 from groq import Groq
 
 from config import GROQ_MODEL, MAX_TOKENS_GENERATION, LLM_TEMPERATURE
+from json_utils import parse_json_object
 from prompts import GENERATION_SYSTEM_PROMPT, GENERATION_USER_PROMPT, ESCALATION_RESPONSE_TEMPLATE
 
 logger = logging.getLogger(__name__)
@@ -94,16 +95,9 @@ class Generator:
 
     def _parse_response(self, raw_text: str) -> GenerationResult:
         """Parse JSON response from the generation LLM."""
-        cleaned = raw_text
-        if "```" in cleaned:
-            cleaned = cleaned.split("```")[1]
-            if cleaned.startswith("json"):
-                cleaned = cleaned[4:]
-        cleaned = cleaned.strip()
-
         try:
-            data = json.loads(cleaned)
-        except json.JSONDecodeError as e:
+            data = parse_json_object(raw_text)
+        except (json.JSONDecodeError, ValueError) as e:
             logger.warning(f"Generation JSON parse failed: {e}")
             # Treat parse failure as insufficient context
             return GenerationResult(
@@ -114,8 +108,8 @@ class Generator:
                 error=str(e),
             )
 
-        response_text = data.get("response", "")
-        justification = data.get("justification", "")
+        response_text = str(data.get("response") or "")
+        justification = str(data.get("justification") or "")
         is_insufficient = (
             response_text.strip().lower() == INSUFFICIENT_CONTEXT_SIGNAL
             or not response_text.strip()

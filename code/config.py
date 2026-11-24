@@ -50,6 +50,7 @@ CHUNK_SIZE = 300            # characters per chunk (reduced for memory efficienc
 CHUNK_OVERLAP = 50          # overlap to preserve sentence boundaries
 TOP_K_RETRIEVAL = 5         # number of chunks to retrieve per query
 DOMAIN_SCORE_BONUS = 0.3   # boost for chunks matching declared company domain
+MIN_RELEVANCE_SCORE = 0.1   # raw TF-IDF cosine below this = not relevant enough to answer from
 
 # ── Domain labels (must match company column values exactly) ──────────────────
 DOMAIN_HACKERRANK = "HackerRank"

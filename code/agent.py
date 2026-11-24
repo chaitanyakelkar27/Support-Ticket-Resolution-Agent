@@ -15,7 +15,7 @@ from typing import Dict, Any, Optional
 from groq import Groq
 
 from config import (
-    DOMAIN_UNKNOWN, TOP_K_RETRIEVAL,
+    DOMAIN_UNKNOWN, TOP_K_RETRIEVAL, VALID_DOMAINS,
 )
 from classifier import Classifier, TriageResult
 from generator import Generator, GenerationResult
@@ -79,6 +79,7 @@ class SupportTriageAgent:
         deterministic_hit = None
         triage_result = TriageResult()
         generation_result = GenerationResult()
+        llm_calls = 0
 
         # ──────────────────────────────────────────────────────────────
         # Stage 1: Deterministic Safety Guardrails
@@ -89,13 +90,19 @@ class SupportTriageAgent:
             logger.info(
                 f"[#{row_index:04d}] DETERMINISTIC ESCALATION: {deterministic_hit['matched_pattern']}"
             )
-            # Still run classifier for product_area + request_type metadata
-            # but override status → escalated
-            triage_result = self.classifier.classify(issue, subject, company)
-            triage_result.status = "escalated"
-            triage_result.escalation_reason = deterministic_hit["escalation_reason"]
-            if triage_result.product_area == "General Support":
-                triage_result.product_area = deterministic_hit["product_area"]
+            # No LLM call needed: the rule supplies status, area and reason.
+            triage_result = TriageResult(
+                domain=company if company in VALID_DOMAINS else DOMAIN_UNKNOWN,
+                product_area=deterministic_hit["product_area"],
+                request_type=(
+                    "invalid"
+                    if deterministic_hit["product_area"] == "Security/Invalid"
+                    else "product_issue"
+                ),
+                status="escalated",
+                escalation_reason=deterministic_hit["escalation_reason"],
+                triage_reasoning=f"Deterministic rule matched: {deterministic_hit['matched_pattern']}",
+            )
 
             generation_result = self.generator.build_escalation_result(
                 deterministic_hit["escalation_reason"]
@@ -106,6 +113,7 @@ class SupportTriageAgent:
             # Stage 2: LLM Triage & Classification
             # ──────────────────────────────────────────────────────────
             triage_result = self.classifier.classify(issue, subject, company)
+            llm_calls += 1
             logger.info(
                 f"[#{row_index:04d}] Triage → status={triage_result.status} "
                 f"domain={triage_result.domain} area={triage_result.product_area} "
@@ -142,12 +150,21 @@ class SupportTriageAgent:
                 # ──────────────────────────────────────────────────────
                 # Stage 4: Grounded RAG Generation
                 # ──────────────────────────────────────────────────────
-                generation_result = self.generator.generate(
-                    issue=issue,
-                    product_area=triage_result.product_area,
-                    domain=triage_result.domain,
-                    context_chunks_formatted=context_text,
-                )
+                if retrieved_chunks:
+                    generation_result = self.generator.generate(
+                        issue=issue,
+                        product_area=triage_result.product_area,
+                        domain=triage_result.domain,
+                        context_chunks_formatted=context_text,
+                    )
+                    llm_calls += 1
+                else:
+                    # Nothing relevant retrieved: don't let the LLM guess.
+                    generation_result = GenerationResult(
+                        response=ESCALATION_RESPONSE_TEMPLATE,
+                        justification="No sufficiently relevant documentation retrieved",
+                        is_insufficient=True,
+                    )
 
                 # If generation couldn't find sufficient context → escalate
                 if generation_result.is_insufficient:
@@ -194,6 +211,7 @@ class SupportTriageAgent:
             "response": final_response,
             "justification": final_justification,
             "request_type": triage_result.request_type,
+            "llm_calls": llm_calls,  # not a CSV column; used by main for pacing
         }
 
     def finalize(self, total: int, replied: int, escalated: int, errors: int) -> None:

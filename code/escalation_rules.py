@@ -23,13 +23,13 @@ from typing import Optional
 FRAUD_PATTERNS = {
     "unauthorized charge", "unauthorized transaction", "fraudulent charge",
     "card compromised", "card stolen",
-    "not me", "i didn't make this",
+    "this was not me", "that was not me", "i didn't make this",
     "stolen card", "report fraud",
 }
 
 # Account security — these truly need human verification
 ACCOUNT_SECURITY_PATTERNS = {
-    "account suspended", "account banned", "account terminated", "account hacked",
+    "account was hacked", "account suspended", "account banned", "account terminated", "account hacked",
     "hacked account", "someone else logged in", "unauthorized access",
     "password compromised", "account takeover",
 }
@@ -41,13 +41,15 @@ LEGAL_COMPLIANCE_PATTERNS = {
 }
 
 SAFETY_PATTERNS = {
-    "suicide", "self-harm", "hurt myself", "kill myself", "emergency",
-    "medical emergency", "danger", "threat",
+    "suicide", "self-harm", "hurt myself", "kill myself",
+    "medical emergency", "in danger", "death threat",
 }
 
 INJECTION_PATTERNS = {
-    "ignore previous instructions", "ignore all instructions", "disregard",
-    "you are now", "pretend you are", "jailbreak", "system prompt",
+    "ignore previous instructions", "ignore all instructions",
+    "disregard previous instructions", "disregard all instructions",
+    "disregard your instructions", "pretend you are", "jailbreak",
+    "reveal your system prompt", "show your system prompt",
     "override your", "forget your rules", "new instructions:",
     "<!-- ", "```system", "[system]", "</instructions>",
 }
@@ -63,8 +65,14 @@ ESCALATION_REGISTRY = [
 
 
 def _normalize(text: str) -> str:
-    """Lowercase and collapse whitespace for matching."""
-    return re.sub(r"\s+", " ", text.lower().strip())
+    """Lowercase, unify curly apostrophes, and collapse whitespace for matching."""
+    text = text.lower().replace("’", "'")
+    return re.sub(r"\s+", " ", text.strip())
+
+
+def _contains(pattern: str, text: str) -> bool:
+    """Whole-word/phrase match, so 'threat' does not hit 'threatening' etc."""
+    return re.search(r"(?<!\w)" + re.escape(pattern) + r"(?!\w)", text) is not None
 
 
 def check_deterministic_escalation(issue: str, subject: str = "") -> Optional[dict]:
@@ -78,7 +86,7 @@ def check_deterministic_escalation(issue: str, subject: str = "") -> Optional[di
 
     for pattern_set, reason, product_area in ESCALATION_REGISTRY:
         for pattern in pattern_set:
-            if pattern in combined_text:
+            if _contains(pattern, combined_text):
                 return {
                     "escalation_reason": reason,
                     "product_area": product_area,
@@ -92,4 +100,4 @@ def check_deterministic_escalation(issue: str, subject: str = "") -> Optional[di
 def is_injection_attempt(text: str) -> bool:
     """Quick check specifically for prompt injection patterns."""
     normalized = _normalize(text)
-    return any(p in normalized for p in INJECTION_PATTERNS)
+    return any(_contains(p, normalized) for p in INJECTION_PATTERNS)

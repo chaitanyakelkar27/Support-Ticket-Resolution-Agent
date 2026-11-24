@@ -199,6 +199,8 @@ def main() -> None:
                 if col in output_df.columns:
                     output_df.at[idx, col] = val
 
+            llm_calls = result.get("llm_calls", 0)
+
             if result["status"] == "replied":
                 replied_count += 1
             else:
@@ -210,8 +212,8 @@ def main() -> None:
                     f"replied={replied_count} escalated={escalated_count} errors={error_count}"
                 )
 
-            # Delay between tickets to avoid Groq API rate limits (429)
-            if row_num < total:
+            # Delay only after tickets that actually hit the Groq API (429 avoidance)
+            if llm_calls and row_num < total:
                 time.sleep(5)
 
         except Exception as e:

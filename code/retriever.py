@@ -9,13 +9,12 @@ Architecture (thermal-safe, zero file I/O):
 import logging
 from typing import List, Dict, Any, Optional
 
-import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from config import (
     TOP_K_RETRIEVAL,
-    DOMAIN_SCORE_BONUS, DOMAIN_UNKNOWN,
+    DOMAIN_SCORE_BONUS, DOMAIN_UNKNOWN, MIN_RELEVANCE_SCORE,
 )
 from knowledge_base import KNOWLEDGE_BASE
 
@@ -81,25 +80,21 @@ class CorpusRetriever:
         # Compute cosine similarity against all documents
         similarities = cosine_similarity(query_vec, self.tfidf_matrix).flatten()
 
-        # Get top candidates (more than needed for re-ranking with domain boost)
-        k_candidates = min(top_k * 4, len(self.metadata))
-        top_indices = np.argsort(similarities)[-k_candidates:][::-1]
-
+        # Apply the domain bonus to every chunk BEFORE selecting top-k, so a
+        # matching-domain chunk is never dropped by a pre-bonus cutoff.
         results = []
-        for idx in top_indices:
-            score = float(similarities[idx])
-            if score <= 0:
+        for idx, raw in enumerate(similarities):
+            raw = float(raw)
+            # Drop chunks that aren't genuinely relevant (judged on the raw
+            # score, so the domain bonus can't promote irrelevant text).
+            if raw < MIN_RELEVANCE_SCORE:
                 continue
             chunk = dict(self.metadata[idx])  # copy
-            chunk["score"] = score
-
-            # Apply domain bonus for matching domain
+            chunk["score"] = raw
             if domain and chunk.get("domain") == domain:
                 chunk["score"] += DOMAIN_SCORE_BONUS
-
             results.append(chunk)
 
-        # Re-rank by adjusted score and return top_k
         results.sort(key=lambda x: x["score"], reverse=True)
         return results[:top_k]
 

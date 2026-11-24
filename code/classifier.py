@@ -16,6 +16,7 @@ from config import (
     VALID_DOMAINS, VALID_STATUS, VALID_REQUEST_TYPES,
     DOMAIN_UNKNOWN,
 )
+from json_utils import parse_json_object
 from prompts import TRIAGE_SYSTEM_PROMPT, TRIAGE_USER_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -102,23 +103,15 @@ class Classifier:
         Parse the LLM's JSON response into a TriageResult.
         Handles common JSON formatting issues (markdown fences, etc.).
         """
-        # Strip markdown fences if present
-        cleaned = raw_text
-        if "```" in cleaned:
-            cleaned = cleaned.split("```")[1]
-            if cleaned.startswith("json"):
-                cleaned = cleaned[4:]
-        cleaned = cleaned.strip()
-
         try:
-            data = json.loads(cleaned)
-        except json.JSONDecodeError as e:
+            data = parse_json_object(raw_text)
+        except (json.JSONDecodeError, ValueError) as e:
             logger.warning(f"JSON parse failed: {e}. Raw: {raw_text[:200]}")
             return TriageResult(
                 status="escalated",
                 escalation_reason="Could not parse triage response — defaulting to escalation",
                 raw_response=raw_text,
-                error=f"JSONDecodeError: {e}",
+                error=f"{type(e).__name__}: {e}",
             )
 
         # Validate and coerce enum fields
@@ -137,10 +130,10 @@ class Classifier:
 
         return TriageResult(
             domain=domain,
-            product_area=data.get("product_area", "General Support"),
+            product_area=str(data.get("product_area") or "General Support"),
             request_type=request_type,
             status=status,
-            escalation_reason=data.get("escalation_reason", ""),
-            triage_reasoning=data.get("triage_reasoning", ""),
+            escalation_reason=str(data.get("escalation_reason") or ""),
+            triage_reasoning=str(data.get("triage_reasoning") or ""),
             raw_response=raw_text,
         )
