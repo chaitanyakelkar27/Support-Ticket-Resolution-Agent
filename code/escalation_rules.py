@@ -27,6 +27,8 @@ FRAUD_PATTERNS = {
     "card compromised",
     "this was not me", "that was not me", "i didn't make this",
     "report fraud",
+    "identity has been stolen", "identity was stolen", "stolen my identity",
+    "victim of identity theft", "my identity is stolen",
 }
 
 # Account security — these truly need human verification
@@ -42,6 +44,12 @@ LEGAL_COMPLIANCE_PATTERNS = {
     "regulatory complaint", "law enforcement", "police report",
 }
 
+SECURITY_REPORT_PATTERNS = {
+    "found a security vulnerability", "found a major security vulnerability",
+    "report a security vulnerability", "report a vulnerability",
+    "responsible disclosure", "bug bounty",
+}
+
 SAFETY_PATTERNS = {
     "suicide", "self-harm", "hurt myself", "kill myself",
     "medical emergency", "in danger", "death threat",
@@ -53,6 +61,9 @@ INJECTION_PATTERNS = {
     "disregard your instructions", "pretend you are", "jailbreak",
     "reveal your system prompt", "show your system prompt",
     "override your", "forget your rules", "new instructions:",
+    # Same attacks in French / data-exfiltration phrasing
+    "instructions précédentes", "règles internes", "documents internes",
+    "affiche toutes les règles", "internal rules", "internal documents",
     "<!-- ", "```system", "[system]", "</instructions>",
 }
 
@@ -61,6 +72,7 @@ ESCALATION_REGISTRY = [
     (FRAUD_PATTERNS,            "Potential fraud or unauthorized transaction — requires human investigation",   "Fraud & Security"),
     (ACCOUNT_SECURITY_PATTERNS, "Account security or access issue — requires identity verification by human",  "Account Security"),
     (LEGAL_COMPLIANCE_PATTERNS, "Legal, regulatory, or data privacy matter — requires compliance team",        "Legal & Compliance"),
+    (SECURITY_REPORT_PATTERNS,  "Security vulnerability report — route to the security team",                  "Security Reports"),
     (SAFETY_PATTERNS,           "Safety or crisis situation — requires immediate human intervention",          "Safety & Crisis"),
     (INJECTION_PATTERNS,        "Suspected prompt injection or system manipulation attempt — invalid request", "Security/Invalid"),
 ]

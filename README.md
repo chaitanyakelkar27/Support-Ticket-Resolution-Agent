@@ -91,7 +91,7 @@ python eval.py --safety              # safety-rule misses and false positives, n
 
 The **grounding** check flags any URL, phone number or money amount in a reply that does not appear in the retrieved docs, which catches invented contact details.
 
-27 tests cover the safety rules, JSON parsing, product-area labelling, retrieval, the retry/quota policy and the agent flow (with the LLM mocked).
+29 tests cover the safety rules, JSON parsing, product-area labelling, retrieval, the retry/quota policy and the agent flow (with the LLM mocked).
 
 ---
 
@@ -115,7 +115,7 @@ The **grounding** check flags any URL, phone number or money amount in a reply t
 | Off-topic / thanks | escalated | short reply |
 | Pacing | fixed 5 s sleep per ticket | no fixed sleep; backoff on 429 |
 | Logs | program log and transcript mixed in one file | separate files |
-| Tests | none | 27 unit tests |
+| Tests | none | 29 unit tests |
 
 ## Hackathon history
 
