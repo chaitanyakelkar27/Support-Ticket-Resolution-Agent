@@ -28,6 +28,7 @@ _DOMAIN_BY_DIR = {
 _AREA_ALIASES = {
     "hackerrank_community": "community",
     "privacy_and_legal": "privacy",
+    "travelers_cheques": "travel_support",  # cheques pages sit in Visa's travel category
 }
 _VISA_GENERIC_PAGES = {"support", "consumer", "merchant", "small_business"}
 
@@ -49,10 +50,10 @@ def derive_product_area(rel_parts: Tuple[str, ...]) -> str:
         stem = _norm(Path(inner[-1]).stem)
         dirs = [_norm(d) for d in inner[:-1] if _norm(d) not in _VISA_GENERIC_PAGES]
         if dirs:
-            return dirs[0]
+            return _AREA_ALIASES.get(dirs[0], dirs[0])
         if stem in _VISA_GENERIC_PAGES or stem == "index":
             return "general_support"
-        return stem
+        return _AREA_ALIASES.get(stem, stem)
 
     if domain_dir == "claude" and len(inner) > 2 and _norm(inner[0]) == "claude":
         area = _norm(inner[1])
@@ -61,18 +62,22 @@ def derive_product_area(rel_parts: Tuple[str, ...]) -> str:
     return _AREA_ALIASES.get(area, area)
 
 
-def _split_front_matter(raw: str) -> Tuple[str, str]:
-    """Return (title, body) with YAML front matter removed."""
+def _split_front_matter(raw: str) -> Tuple[str, str, str]:
+    """Return (title, breadcrumbs, body) with YAML front matter removed."""
     title = ""
+    crumbs = ""
     body = raw
     if raw.startswith("---"):
         end = raw.find("\n---", 3)
         if end != -1:
-            m = re.search(r'^title:\s*"?(.*?)"?\s*$', raw[3:end], re.MULTILINE)
+            front = raw[3:end]
+            m = re.search(r'^title:\s*"?(.*?)"?\s*$', front, re.MULTILINE)
             if m:
                 title = m.group(1).strip()
+            items = re.findall(r'^\s+-\s+"?(.*?)"?\s*$', front, re.MULTILINE)
+            crumbs = " > ".join(i for i in items if i)
             body = raw[end + 4:]
-    return title, body.strip()
+    return title, crumbs, body.strip()
 
 
 def _chunk_body(body: str, size: int) -> List[str]:
@@ -116,15 +121,15 @@ def load_corpus(data_dir: Path = DATA_DIR) -> List[Dict[str, Any]]:
             logger.warning(f"Skipping unreadable file {rel}: {e}")
             continue
 
-        title, body = _split_front_matter(raw)
+        title, crumbs, body = _split_front_matter(raw)
         title = title or path.stem.replace("-", " ")
         area = derive_product_area(rel.parts)
         for piece in _chunk_body(body, CHUNK_SIZE):
             if len(piece) < MIN_CHUNK_CHARS:
                 continue
             chunks.append({
-                # Title is prepended so it contributes to TF-IDF matching
-                "text": f"{title}\n\n{piece}",
+                # Title and breadcrumbs are prepended so they contribute to TF-IDF matching
+                "text": f"{title}\n{crumbs}\n\n{piece}" if crumbs else f"{title}\n\n{piece}",
                 "domain": domain,
                 "source_file": rel.as_posix(),
                 "title": title,

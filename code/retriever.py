@@ -8,9 +8,10 @@ Architecture (thermal-safe, no neural models):
   3. Retrieve: Query → TF-IDF vector → cosine similarity → domain boost → top-k
 """
 import logging
+import re
 from typing import List, Dict, Any, Optional
 
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from config import (
@@ -21,6 +22,25 @@ from corpus_loader import load_corpus
 from knowledge_base import KNOWLEDGE_BASE
 
 logger = logging.getLogger(__name__)
+
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_SUFFIXES = ("ations", "ation", "ings", "ing", "ed", "es", "s")
+
+
+def _stem(tok: str) -> str:
+    """Very light suffix stripping so 'removing'/'removed'/'removes' match 'remove'."""
+    for suf in _SUFFIXES:
+        if tok.endswith(suf) and len(tok) - len(suf) >= 4:
+            tok = tok[: -len(suf)]
+            break
+    return tok[:-1] if tok.endswith("e") and len(tok) > 4 else tok
+
+
+def analyze(text: str) -> List[str]:
+    """Lowercase, tokenize, drop stop words, stem; add bigrams of the stemmed tokens."""
+    toks = [_stem(t) for t in _TOKEN_RE.findall(text.lower()) if t not in ENGLISH_STOP_WORDS]
+    return toks + [f"{a} {b}" for a, b in zip(toks, toks[1:])]
 
 
 class CorpusRetriever:
@@ -47,9 +67,8 @@ class CorpusRetriever:
         logger.info(f"Building TF-IDF index over {len(texts)} chunks...")
 
         self.vectorizer = TfidfVectorizer(
+            analyzer=analyze,
             max_features=100000,
-            stop_words="english",
-            ngram_range=(1, 2),
             sublinear_tf=True,
         )
         self.tfidf_matrix = self.vectorizer.fit_transform(texts)
