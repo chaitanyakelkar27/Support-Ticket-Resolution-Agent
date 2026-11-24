@@ -115,6 +115,20 @@ class ProductAreaTest(unittest.TestCase):
             self.assertEqual(derive_product_area(parts), expected, parts)
 
 
+class GroundingCheckTest(unittest.TestCase):
+    DOCS = ["Call Visa at 000-800-100-1219 or see https://example.com/help. The fee is $10."]
+
+    def test_grounded_reply_has_no_flags(self):
+        from eval import ungrounded_items
+        reply = "Call 000-800-100-1219, visit https://example.com/help. Fee: $10."
+        self.assertEqual(ungrounded_items(reply, self.DOCS), [])
+
+    def test_invented_details_are_flagged(self):
+        from eval import ungrounded_items
+        reply = "Call 1-800-555-0199 or visit https://fake.example.org/x. Fee: $25."
+        self.assertEqual(len(ungrounded_items(reply, self.DOCS)), 3)
+
+
 class RetrieverTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

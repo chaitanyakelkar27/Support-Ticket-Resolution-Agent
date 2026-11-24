@@ -77,7 +77,21 @@ cd code
 python -m unittest discover -s tests -v    # no network or API key needed
 ```
 
-25 tests cover the safety rules, JSON parsing, product-area labelling, retrieval, the retry/quota policy and the agent flow (with the LLM mocked).
+## Evaluation
+
+`code/eval.py` reports quality, safety and cost metrics. It writes no logs and does not touch `output.csv`.
+
+```bash
+python eval.py --sample              # labelled sample: accuracy, escalation precision/recall, confusion, area misses
+python eval.py                       # real tickets: outcome mix, escalation causes, grounding, tokens and time per ticket
+python eval.py --sample --repeat 2   # adds run-to-run stability (doubles API use)
+python eval.py --retrieval           # retrieval hit@1 / hit@5 / MRR over random articles, no API calls
+python eval.py --safety              # safety-rule misses and false positives, no API calls
+```
+
+The **grounding** check flags any URL, phone number or money amount in a reply that does not appear in the retrieved docs, which catches invented contact details.
+
+27 tests cover the safety rules, JSON parsing, product-area labelling, retrieval, the retry/quota policy and the agent flow (with the LLM mocked).
 
 ---
 
@@ -101,7 +115,7 @@ python -m unittest discover -s tests -v    # no network or API key needed
 | Off-topic / thanks | escalated | short reply |
 | Pacing | fixed 5 s sleep per ticket | no fixed sleep; backoff on 429 |
 | Logs | program log and transcript mixed in one file | separate files |
-| Tests | none | 25 unit tests |
+| Tests | none | 27 unit tests |
 
 ## Hackathon history
 

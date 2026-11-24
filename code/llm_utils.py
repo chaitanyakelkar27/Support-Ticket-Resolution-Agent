@@ -21,6 +21,17 @@ BASE_DELAY_SECONDS = 2.0
 MAX_RATE_LIMIT_WAIT_SECONDS = 90.0   # longer waits mean a quota problem, not a burst
 
 
+# Running token/call totals, read by eval.py to report cost per ticket.
+USAGE = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+
+
+def _record_usage(result: Any) -> None:
+    usage = getattr(result, "usage", None)
+    USAGE["calls"] += 1
+    USAGE["prompt_tokens"] += int(getattr(usage, "prompt_tokens", 0) or 0)
+    USAGE["completion_tokens"] += int(getattr(usage, "completion_tokens", 0) or 0)
+
+
 class FatalLLMError(RuntimeError):
     """Non-recoverable API problem (bad key, no quota): stop the run."""
 
@@ -55,7 +66,9 @@ def call_with_retry(fn: Callable[[], Any], what: str = "Groq call") -> Any:
     """Run fn() with the retry policy described in the module docstring."""
     for attempt in range(MAX_RETRIES + 1):
         try:
-            return fn()
+            result = fn()
+            _record_usage(result)
+            return result
         except Exception as e:
             if _is_fatal(e):
                 raise FatalLLMError(

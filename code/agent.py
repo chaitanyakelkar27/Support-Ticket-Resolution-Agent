@@ -77,6 +77,7 @@ class SupportTriageAgent:
         triage_result = TriageResult()
         generation_result = GenerationResult()
         llm_calls = 0
+        cause = ""   # why the ticket was escalated (empty if replied)
 
         # ──────────────────────────────────────────────────────────────
         # Stage 1: Deterministic Safety Guardrails
@@ -104,6 +105,7 @@ class SupportTriageAgent:
             generation_result = self.generator.build_escalation_result(
                 deterministic_hit["escalation_reason"]
             )
+            cause = "safety_rule"
 
         else:
             # ──────────────────────────────────────────────────────────
@@ -124,6 +126,7 @@ class SupportTriageAgent:
                 generation_result = self.generator.build_escalation_result(
                     triage_result.escalation_reason or "Escalated by triage agent"
                 )
+                cause = "api_error" if triage_result.error else "triage"
 
             elif triage_result.request_type == "invalid":
                 # ──────────────────────────────────────────────────────
@@ -134,6 +137,7 @@ class SupportTriageAgent:
                 if generation_result.is_insufficient:
                     triage_result.status = "escalated"
                     triage_result.escalation_reason = "Could not generate a reply"
+                    cause = "api_error"
 
             else:
                 # ──────────────────────────────────────────────────────
@@ -177,6 +181,7 @@ class SupportTriageAgent:
                         justification="No sufficiently relevant documentation retrieved",
                         is_insufficient=True,
                     )
+                    cause = "no_docs"
 
                 # If generation couldn't find sufficient context → escalate
                 if generation_result.is_insufficient:
@@ -187,6 +192,8 @@ class SupportTriageAgent:
                     triage_result.escalation_reason = (
                         "Retrieved documentation insufficient to answer safely"
                     )
+                    if not cause:
+                        cause = "api_error" if generation_result.error else "insufficient_context"
 
         # ──────────────────────────────────────────────────────────────
         # Stage 5: Assemble final output row
@@ -223,7 +230,10 @@ class SupportTriageAgent:
             "response": final_response,
             "justification": final_justification,
             "request_type": triage_result.request_type,
-            "llm_calls": llm_calls,  # not a CSV column; used by main for pacing
+            # Not CSV columns; used by main (pacing) and eval.py (metrics)
+            "llm_calls": llm_calls,
+            "escalation_cause": cause if final_status == "escalated" else "",
+            "retrieved_text": [c["text"] for c in retrieved_chunks],
         }
 
     def finalize(self, total: int, replied: int, escalated: int, errors: int) -> None:
