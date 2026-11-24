@@ -119,7 +119,7 @@ class RetrieverTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.r = CorpusRetriever()
-        cls.r.build_or_load_index()
+        cls.r.build_index()
 
     def test_stemming_matches_inflections(self):
         self.assertEqual(analyze("removing removed removes")[:3], ["remov", "remov", "remov"])
@@ -165,6 +165,34 @@ class RetryTest(unittest.TestCase):
 
         self.assertEqual(llm_utils.call_with_retry(fn), "ok")
         self.assertEqual(calls["n"], 3)
+
+    def test_parse_retry_after_formats(self):
+        P = llm_utils.parse_retry_after
+        self.assertAlmostEqual(P(Exception("Please try again in 3m28.656s.")), 208.656, places=2)
+        self.assertAlmostEqual(P(Exception("try again in 7.5s")), 7.5)
+        self.assertAlmostEqual(P(Exception("try again in 250ms")), 0.25)
+        self.assertAlmostEqual(P(Exception("try again in 1h2m3s")), 3723)
+        self.assertIsNone(P(Exception("something else")))
+
+    def test_long_rate_limit_wait_is_fatal(self):
+        def fn():
+            resp = httpx.Response(429, request=httpx.Request("POST", "http://x"))
+            raise groq.RateLimitError("limit. Please try again in 3m28.6s.", response=resp, body=None)
+
+        with self.assertRaises(llm_utils.FatalLLMError):
+            llm_utils.call_with_retry(fn)
+
+    def test_short_rate_limit_wait_is_honoured_then_retried(self):
+        calls = {"n": 0}
+
+        def fn():
+            calls["n"] += 1
+            if calls["n"] == 1:
+                resp = httpx.Response(429, request=httpx.Request("POST", "http://x"))
+                raise groq.RateLimitError("limit. Please try again in 1ms.", response=resp, body=None)
+            return "ok"
+
+        self.assertEqual(llm_utils.call_with_retry(fn), "ok")
 
     def test_auth_error_is_fatal_and_not_retried(self):
         calls = {"n": 0}

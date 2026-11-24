@@ -37,6 +37,31 @@ def _stem(tok: str) -> str:
     return tok[:-1] if tok.endswith("e") and len(tok) > 4 else tok
 
 
+# Everyday wording -> the terms the help articles actually use. Applied to
+# queries only, so the index itself is unchanged.
+QUERY_SYNONYMS = {
+    "employee": "user team member",
+    "employees": "users team members",
+    "colleague": "user team member",
+    "teammate": "user team member",
+    "staff": "user team member",
+    "interviewer": "user team member",
+    "hiring account": "team account",
+    "leaves": "remove user",
+    "left": "remove user",
+}
+
+
+def expand_query(query: str) -> str:
+    """Append article-style synonyms for everyday words found in the query."""
+    low = query.lower()
+    extra = [
+        words for key, words in QUERY_SYNONYMS.items()
+        if re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", low)
+    ]
+    return f"{query} {' '.join(extra)}" if extra else query
+
+
 def analyze(text: str) -> List[str]:
     """Lowercase, tokenize, drop stop words, stem; add bigrams of the stemmed tokens."""
     toks = [_stem(t) for t in _TOKEN_RE.findall(text.lower()) if t not in ENGLISH_STOP_WORDS]
@@ -53,11 +78,9 @@ class CorpusRetriever:
         self.vectorizer: Optional[TfidfVectorizer] = None
         self.tfidf_matrix = None
         self.metadata: List[Dict[str, Any]] = []
-        self.lightweight_mode: bool = False
 
-    def build_or_load_index(self, force_rebuild: bool = False, lightweight: bool = False):
+    def build_index(self):
         """Build TF-IDF index from the hardcoded knowledge base — instant."""
-        self.lightweight_mode = lightweight
         self.metadata = load_corpus()
         if not self.metadata:
             logger.warning("Corpus in data/ not found or empty — falling back to curated knowledge base")
@@ -99,7 +122,7 @@ class CorpusRetriever:
             raise RuntimeError("Index not loaded. Call build_or_load_index() first.")
 
         # Transform the query using the fitted vectorizer
-        query_vec = self.vectorizer.transform([query])
+        query_vec = self.vectorizer.transform([expand_query(query)])
 
         # Compute cosine similarity against all documents
         similarities = cosine_similarity(query_vec, self.tfidf_matrix).flatten()

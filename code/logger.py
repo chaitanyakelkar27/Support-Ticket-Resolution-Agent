@@ -33,8 +33,6 @@ def setup_logging(verbose: bool = False) -> None:
     ]
 
     logging.basicConfig(level=level, format=fmt, handlers=handlers)
-    logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
-    logging.getLogger("faiss").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 

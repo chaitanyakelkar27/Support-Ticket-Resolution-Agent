@@ -1,9 +1,16 @@
 """
 llm_utils.py — Retry wrapper for Groq chat-completion calls.
+
+Policy:
+  * 401/403/404                 -> FatalLLMError (bad key / no model access)
+  * 429 asking us to wait long  -> FatalLLMError (daily quota exhausted)
+  * 429 asking us to wait short -> sleep exactly that long, then retry
+  * 5xx / connection errors     -> exponential backoff
 """
 import logging
+import re
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 import groq
 
@@ -11,10 +18,11 @@ logger = logging.getLogger(__name__)
 
 MAX_RETRIES = 3
 BASE_DELAY_SECONDS = 2.0
+MAX_RATE_LIMIT_WAIT_SECONDS = 90.0   # longer waits mean a quota problem, not a burst
 
 
 class FatalLLMError(RuntimeError):
-    """Non-recoverable API problem (bad key, no model access): stop the run."""
+    """Non-recoverable API problem (bad key, no quota): stop the run."""
 
 
 def _is_fatal(exc: Exception) -> bool:
@@ -31,8 +39,20 @@ def _is_retryable(exc: Exception) -> bool:
     return False
 
 
+def parse_retry_after(exc: Exception) -> Optional[float]:
+    """Seconds the server asked us to wait, from 'try again in 3m28.6s' / '7.5s' / '250ms'."""
+    m = re.search(r"try again in\s+(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?(?:([\d.]+)ms)?", str(exc))
+    if not m or not any(m.groups()):
+        return None
+    hours, mins, secs, ms = m.groups()
+    return (
+        float(hours or 0) * 3600 + float(mins or 0) * 60
+        + float(secs or 0) + float(ms or 0) / 1000
+    )
+
+
 def call_with_retry(fn: Callable[[], Any], what: str = "Groq call") -> Any:
-    """Run fn(); retry on 429 / 5xx / connection errors with exponential backoff."""
+    """Run fn() with the retry policy described in the module docstring."""
     for attempt in range(MAX_RETRIES + 1):
         try:
             return fn()
@@ -41,10 +61,23 @@ def call_with_retry(fn: Callable[[], Any], what: str = "Groq call") -> Any:
                 raise FatalLLMError(
                     f"{what}: {type(e).__name__} — check GROQ_API_KEY and GROQ_MODEL ({e})"
                 ) from e
-            if attempt == MAX_RETRIES or not _is_retryable(e):
+            if not _is_retryable(e):
                 raise
+
             delay = BASE_DELAY_SECONDS * (2 ** attempt)
+            if isinstance(e, groq.RateLimitError):
+                wait = parse_retry_after(e)
+                if wait is not None:
+                    if wait > MAX_RATE_LIMIT_WAIT_SECONDS:
+                        raise FatalLLMError(
+                            f"{what}: rate limit / daily quota exhausted; the API says to retry "
+                            f"in {wait:.0f}s. Run again later (or set GROQ_MODEL to another model). ({e})"
+                        ) from e
+                    delay = wait + 0.5
+
+            if attempt == MAX_RETRIES:
+                raise
             logger.warning(
-                f"{what} failed ({type(e).__name__}); retry {attempt + 1}/{MAX_RETRIES} in {delay:.0f}s"
+                f"{what} failed ({type(e).__name__}); retry {attempt + 1}/{MAX_RETRIES} in {delay:.1f}s"
             )
             time.sleep(delay)

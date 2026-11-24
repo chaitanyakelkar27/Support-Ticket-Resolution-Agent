@@ -4,7 +4,6 @@ main.py — Entry point for the Multi-Domain Support Triage Agent.
 Usage:
     python main.py                          # process support_tickets.csv
     python main.py --input path/to/file.csv  # custom input file
-    python main.py --rebuild-index           # force re-index the corpus
     python main.py --sample                  # run on sample_support_tickets.csv (dev mode)
     python main.py --verbose                 # enable DEBUG logging
 
@@ -29,7 +28,7 @@ sys.path.insert(0, str(CODE_DIR))
 
 from config import (  # noqa: E402
     INPUT_CSV, SAMPLE_CSV, OUTPUT_CSV, OUTPUT_COLUMNS, INPUT_COLUMNS,
-    LOG_PATH,
+    LOG_PATH, PACING_SECONDS,
 )
 from agent import SupportTriageAgent  # noqa: E402
 from logger import TranscriptLogger, setup_logging  # noqa: E402
@@ -57,11 +56,6 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=OUTPUT_CSV,
         help=f"Path to output CSV (default: {OUTPUT_CSV})",
-    )
-    parser.add_argument(
-        "--rebuild-index",
-        action="store_true",
-        help="Force rebuild the FAISS index from the corpus (ignores cached index)",
     )
     parser.add_argument(
         "--sample",
@@ -171,10 +165,7 @@ def main() -> None:
     agent = SupportTriageAgent(groq_client, transcript_logger)
 
     logger.info("Building/loading vector index...")
-    agent.initialize(
-        force_rebuild_index=args.rebuild_index,
-        lightweight=args.sample,
-    )
+    agent.initialize()
 
     # ── Process tickets ───────────────────────────────────────────
     output_df = init_output_df(input_df)
@@ -213,9 +204,9 @@ def main() -> None:
                     f"replied={replied_count} escalated={escalated_count} errors={error_count}"
                 )
 
-            # Delay only after tickets that actually hit the Groq API (429 avoidance)
-            if llm_calls and row_num < total:
-                time.sleep(5)
+            # Optional pacing; off by default because call_with_retry backs off on 429s
+            if PACING_SECONDS and llm_calls and row_num < total:
+                time.sleep(PACING_SECONDS)
 
         except FatalLLMError as e:
             logger.error(f"Fatal API problem, aborting run: {e}")

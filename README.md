@@ -1,255 +1,135 @@
-# HackerRank Orchestrate 2026 — Support Triage Agent
+# Support Ticket Triage Agent
 
-> A lightweight, thermal-safe support ticket triage agent that resolves real customer tickets for **HackerRank**, **Claude (Anthropic)**, and **Visa**. Uses a curated in-memory knowledge base with TF-IDF retrieval and Groq's LLM for grounded response generation.
+> A support-ticket triage agent for **HackerRank**, **Claude (Anthropic)** and **Visa**. It decides whether a ticket can be answered from the official help-center docs, answers it with a grounded reply if so, and escalates to a human otherwise. Deterministic safety rules run before any LLM call.
 
-**Final Results: 27/29 tickets replied (93.1%), 2 escalated, 0 errors.**
-
-> [!NOTE]
-> This repository contains commits made after the official HackerRank Orchestrate 2026 result declaration (May 15, 2026, 12:00 PM IST). Commits after that timestamp are for documentation quality, cleanup, and explanation clarity. The core solution logic was built during the 24-hour hackathon.
+Originally built in the 24-hour **HackerRank Orchestrate 2026** hackathon (results declared May 15, 2026). The commits after that date are post-hackathon improvements, listed [below](#post-hackathon-improvements).
 
 ---
 
-## Table of Contents
-
-- [Recruiter Snapshot](#recruiter-snapshot)
-- [Architecture](#architecture)
-- [How It Works](#how-it-works)
-- [Technical Deep Dive](#technical-deep-dive)
-- [Difficulties Faced](#difficulties-faced--how-we-tackled-them)
-- [Setup & Running](#setup)
-- [Repository Layout](#repository-layout)
-- [Design Decisions](#design-decisions)
-- [License](#license)
-
----
-
-## Recruiter Snapshot
-
-Built for **HackerRank Orchestrate 2026**, this project is an AI support automation system that triages and resolves customer tickets across three domains (HackerRank, Claude, Visa).
-
-- Designed a safety-first ticket resolution pipeline with deterministic escalation for high-risk requests
-- Implemented lightweight retrieval and grounded response generation to reduce hallucinations
-- Delivered **27/29 replied tickets (93.1%)**, **2 escalated**, and **0 processing errors**
-- Optimized for low-resource hardware by replacing heavy embeddings with curated TF-IDF retrieval
-
----
-
-## Architecture
-
-The system uses a staged control-flow pipeline:
-
-1. **Deterministic pre-LLM safety gate** — immediate escalation on matched high-risk patterns
-2. **LLM triage** — structured JSON output for domain, product area, request type, status, and reasoning
-3. **Retrieval layer** — TF-IDF ranking over curated documentation chunks with optional domain score bonus
-4. **Grounded LLM generation** — response + justification based strictly on retrieved context
-5. **Fail-safe output policy** — escalate on parsing failure, harmful intent, or insufficient context
-
-### Reliability & Safety Strategy
-
-- **Defense in depth**: deterministic rules prevent dangerous auto-replies even if LLM behavior drifts
-- **Deterministic generation**: temperature set to 0 for reproducibility
-- **Structured outputs**: JSON parsing and validation for triage and generation steps
-- **Safe defaults**: any exception path resolves to escalation instead of speculative reply
-
----
-
-## How It Works
+## How it works
 
 ```
-Ticket Input
+Ticket (issue, subject, company)
     │
     ▼
-[1] Deterministic Safety Guardrails  (escalation_rules.py)
-    │  Catches fraud, account takeover, legal threats, prompt injection
-    │  Fires BEFORE any LLM call — zero hallucination risk
-    │
+[1] Deterministic safety rules      escalation_rules.py
+    │  fraud, account takeover, legal threats, safety/crisis, prompt injection
+    │  whole-word matching, runs before any LLM call → escalate, no API cost
     ▼
-[2] LLM Triage & Classification      (classifier.py)
-    │  Groq LLM → domain, product_area, request_type, status
-    │
-    ├── status=escalated → skip to output
-    │
+[2] LLM triage                      classifier.py
+    │  domain, request_type, status (+ reason)
+    │  status=escalated → stop;  request_type=invalid → short polite reply, no docs
     ▼
-[3] TF-IDF Retrieval                 (retriever.py)
-    │  Query against 30 curated knowledge chunks
-    │  Domain boost for matching company
-    │
+[3] Retrieval                       retriever.py + corpus_loader.py
+    │  TF-IDF over ~6,600 chunks of the real help-center markdown in data/
+    │  stemming, domain boost, relevance threshold, ≤2 chunks per article
+    │  nothing relevant → escalate (the LLM is never asked to guess)
     ▼
-[4] Grounded RAG Generation          (generator.py)
-    │  Groq LLM + retrieved context → customer response
-    │
+[4] Grounded generation             generator.py
+    │  answer only from the retrieved docs, or return `insufficient_context`
+    │  insufficient → escalate
     ▼
-[5] Output CSV + Transcript Log      (agent.py + logger.py)
+[5] Output row                      agent.py → support_tickets/output.csv
+         status, product_area, response, justification, request_type
 ```
 
----
+**Fail-safe policy:** any parse failure, missing documentation, or ambiguous ticket becomes an escalation, never a speculative reply. Bad credentials or an exhausted API quota are different: they stop the run with a clear message instead of quietly escalating every ticket.
 
-## Technical Deep Dive
-
-### Problem Statement
-
-Given a mixed-domain support ticket dataset, build an automated agent that can:
-
-1. Classify ticket intent and domain
-2. Provide accurate, grounded responses when possible
-3. Safely escalate risky or unanswerable cases
-
-See [`docs/problem_statement.md`](./docs/problem_statement.md) for the full task spec and [`docs/evaluation_criteria.md`](./docs/evaluation_criteria.md) for the scoring rubric.
-
-### Resource-Constrained Engineering Decisions
-
-- Replaced full-scale embedding-based indexing with a curated in-memory corpus due to thermal and memory constraints
-- Used scikit-learn TF-IDF for fast startup and stable runtime on low-spec hardware
-- Switched to a rate-limit-friendly model tier and introduced request pacing
-
-### Evaluation Outcome
-
-| Metric | Value |
-|--------|-------|
-| Tickets replied | 27 / 29 |
-| Tickets escalated | 2 |
-| Processing errors | 0 |
-| Reply rate | **93.1%** |
-
-Escalations were safety-driven (prompt injection and harmful-action class cases).
-
----
-
-## Difficulties Faced & How We Tackled Them
-
-### 1. Laptop Thermal Shutdown (the biggest problem)
-
-**Problem:** The original architecture used FAISS + sentence-transformers to vectorize ~600 markdown files. On a low-spec laptop, this consumed all CPU/RAM and caused thermal shutdown before the index could finish.
-
-**Solution:** Completely abandoned file-based RAG. Manually curated ~30 high-quality documentation chunks into a hardcoded `knowledge_base.py`. Rewrote the retriever to use scikit-learn's TF-IDF (sparse matrix, ~1MB RAM) — builds in under 1 second with zero file I/O.
-
-### 2. Groq API Rate Limits (429 Too Many Requests)
-
-**Problem:** The free Groq tier has tight limits — the 70b model's 100K tokens/day quota was exhausted in two runs.
-
-**Solution:** Switched to `llama-3.1-8b-instant` with a 5-second inter-ticket delay. Higher daily limits, faster resets, sustainable for all 29 tickets.
-
-### 3. Critical .env Loading Bug
-
-**Problem:** `config.py` read `os.environ.get()` at module import time, before `load_dotenv()` was called — `.env` values were silently ignored.
-
-**Solution:** Added `load_dotenv()` at the top of `config.py` so env vars load before any access.
-
-### 4. False Positive Escalation on "issue" → "sue"
-
-**Problem:** Pattern `"sue"` matched as a substring of `"issue"`, escalating normal tickets as legal threats.
-
-**Solution:** Changed to multi-word patterns: `"i will sue"`, `"going to sue"`.
-
-### 5. Over-Aggressive Escalation by the LLM
-
-**Problem:** The triage prompt said "when in doubt, escalate" — the LLM escalated tickets we could actually answer (billing, identity theft, refunds).
-
-**Solution:** Rewrote prompt to strongly prefer `status=replied` with explicit examples. Reply rate jumped from 37.9% to 93.1%.
-
-### 6. 8b Model Instruction Following
-
-**Problem:** `llama-3.1-8b-instant` is less capable at following nuanced instructions — still escalated 18/29 tickets.
-
-**Solution:** Made prompts extremely explicit and unambiguous. Removed hedging language. The 8b model responds much better to direct, forceful instructions.
+`product_area` for answered tickets is the folder of the best-matching article (for example `screen`, `community`, `privacy`, `travel_support`).
 
 ---
 
 ## Setup
 
-### Prerequisites
-
-- Python 3.10+
-- A **free** Groq API key ([console.groq.com](https://console.groq.com) — no credit card needed)
-
-### Install
+Requirements: Python 3.10+ and a free Groq API key from [console.groq.com](https://console.groq.com).
 
 ```bash
-# Clone and install dependencies
-git clone https://github.com/chaitanyakelkar27/Support-Ticket-Resolution-Agent.git
-cd Support-Ticket-Resolution-Agent
 pip install -r requirements.txt
+cp .env.example code/.env      # then set GROQ_API_KEY in code/.env
 ```
 
-### Configure
+The code reads **`code/.env`** and it overrides variables already set in your shell. Settings:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GROQ_API_KEY` | — | required |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | any chat model your key can use |
+| `PACING_SECONDS` | `0` | optional pause after each ticket that used the API |
+
+Groq retires models from time to time. If a run stops with a 404 `model_not_found`, change `GROQ_MODEL`.
+
+## Running
 
 ```bash
-cp .env.example .env
-# Edit .env: set GROQ_API_KEY=your_key_here
-```
-
-**Model:** `llama-3.1-8b-instant` (Groq free tier, no payment required)
-
-### Running
-
-```bash
-# Full run on support_tickets.csv (produces output.csv)
 cd code
-python main.py --rebuild-index
-
-# Quick test on sample data
-python main.py --sample --limit 5
+python main.py                         # support_tickets/support_tickets.csv → support_tickets/output.csv
+python main.py --sample                # the 10 labelled development tickets
+python main.py --sample --limit 3      # quick smoke test
+python main.py --input my.csv --output out.csv --verbose
 ```
+
+Logs go to `~/hackerrank_orchestrate/`: `log.txt` has the per-ticket reasoning transcript and `run.log` has the program log. Both are outside the repository.
+
+## Tests
+
+```bash
+cd code
+python -m unittest discover -s tests -v    # no network or API key needed
+```
+
+25 tests cover the safety rules, JSON parsing, product-area labelling, retrieval, the retry/quota policy and the agent flow (with the LLM mocked).
 
 ---
 
-## Repository Layout
+## Status and known limits
+
+- On the 10 labelled sample tickets, `status` and `request_type` match the expected answers on 10 of 10, and `product_area` on 5 of 10. The sample was used to tune prompts and rules, so treat these as optimistic.
+- The 29 real tickets have no answer key, so there is no accuracy figure for them. A run reads roughly half answered and half escalated, and most escalations are tickets that need a human (refunds, payment problems, outages, vague requests).
+- Retrieval is keyword-based (TF-IDF). It misses when a ticket and the docs use different words for the same thing. A small synonym list narrows that gap, and an LLM query-rewrite step would close more of it at the cost of one extra call per ticket.
+- **Groq's free tier allows 200,000 tokens per day per model.** A full run of the 29 tickets uses a large share of that, so repeated runs in one day will hit the limit. The agent then stops and tells you, instead of writing wrong output.
+
+## Post-hackathon improvements
+
+| Area | Hackathon version | Now |
+|---|---|---|
+| Knowledge | ~30 hand-written chunks | all ~770 help-center articles in `data/` |
+| Retrieval | TF-IDF, any positive score | stemming, relevance threshold, per-article cap, synonyms |
+| Safety rules | substring matching (`"threat"`, `"system prompt"` fired on normal tickets) | whole-word, narrower patterns |
+| Weak evidence | LLM could answer from unrelated docs | no relevant docs → escalate |
+| LLM output | fragile fence-splitting | tolerant JSON extraction, null-safe |
+| API errors | silent escalation | retry with the server's wait time; auth and quota errors stop the run |
+| Off-topic / thanks | escalated | short reply |
+| Pacing | fixed 5 s sleep per ticket | no fixed sleep; backoff on 429 |
+| Logs | program log and transcript mixed in one file | separate files |
+| Tests | none | 25 unit tests |
+
+## Hackathon history
+
+The first version had to run on a low-spec laptop. FAISS plus sentence-transformers over ~600 files overheated it, so the retriever was replaced with scikit-learn TF-IDF over a small hand-curated knowledge base. Groq's free-tier limits forced a smaller model and request pacing. That version replied to 27 of 29 tickets (93%), partly by answering tickets it should have escalated, such as identity theft. The current version is deliberately more conservative, so its reply rate is lower.
+
+## Repository layout
 
 ```
-.
-├── code/                           # Agent source code
-│   ├── main.py                     # CLI entry point, CSV I/O, progress tracking
-│   ├── agent.py                    # Pipeline orchestrator — chains all stages
-│   ├── classifier.py               # LLM triage, domain classification, status decision
-│   ├── retriever.py                # TF-IDF retrieval over in-memory knowledge base
-│   ├── generator.py                # Grounded RAG response generation
-│   ├── knowledge_base.py           # Curated documentation chunks (HR, Claude, Visa)
-│   ├── escalation_rules.py         # Deterministic pre-LLM safety guardrails
-│   ├── prompts.py                  # All LLM prompt templates
-│   ├── config.py                   # Constants, paths, model config
-│   ├── logger.py                   # Structured transcript writer
-│   └── requirements.txt            # Python dependencies (also at root)
-├── data/                           # Support corpus (HackerRank, Claude, Visa docs)
-├── docs/                           # Hackathon documentation
-│   ├── problem_statement.md        # Full task description and I/O schema
-│   ├── evaluation_criteria.md      # Scoring rubric
-│   ├── AGENTS.md                   # Rules for AI coding tools
-│   └── CLAUDE.md                   # Claude Code config pointer
-├── support_tickets/                # Test inputs and outputs
-│   ├── sample_support_tickets.csv  # Inputs + expected outputs (for development)
-│   ├── support_tickets.csv         # Inputs only (run agent on these)
-│   └── output.csv                  # Agent predictions (gitignored)
-├── .env.example                    # Safe template for API keys
-├── .gitignore                      # Keeps secrets and build artifacts out
-├── requirements.txt                # Python dependencies
-├── LICENSE                         # MIT License
-└── README.md                       # You are here
+code/
+  main.py              CLI entry point, CSV I/O
+  agent.py             pipeline orchestrator
+  escalation_rules.py  deterministic safety rules
+  classifier.py        LLM triage
+  corpus_loader.py     reads and chunks data/*.md, derives product_area
+  retriever.py         TF-IDF index and search
+  generator.py         grounded answer / off-topic reply
+  llm_utils.py         retry, quota and auth policy for Groq calls
+  json_utils.py        tolerant JSON extraction
+  prompts.py           all prompt text
+  config.py            paths, model, thresholds
+  logger.py            transcript and program logging
+  knowledge_base.py    small fallback knowledge base (used only if data/ is missing)
+  tests/               unit tests
+data/                  HackerRank, Claude and Visa help-center articles
+support_tickets/       input CSVs; output.csv is generated and gitignored
+docs/                  original hackathon task description and rubric
 ```
-
----
-
-## Design Decisions
-
-**Why a hardcoded knowledge base instead of full RAG?**
-Hardware constraints. The laptop couldn't build a vector index over ~600 files without thermal shutdown. The curated knowledge base trades breadth for reliability — it covers the most common support topics and builds instantly.
-
-**Why TF-IDF instead of embeddings?**
-TF-IDF via scikit-learn uses ~1MB RAM and builds in milliseconds. Neural embeddings (sentence-transformers) require loading a 90MB model — too heavy for our hardware. TF-IDF with n-grams provides surprisingly good retrieval quality for a small, curated corpus.
-
-**Why llama-3.1-8b-instant instead of a larger model?**
-The 70b model produces better responses but has a 100K tokens/day limit on Groq's free tier. We exhausted that quota during development. The 8b model has much higher limits and is fast enough for our use case.
-
-**Why deterministic escalation rules?**
-LLMs can occasionally misclassify dangerous requests. The `escalation_rules.py` layer guarantees that account takeover, fraud, legal threats, and prompt injection are never auto-replied to — regardless of LLM output.
-
-**Why raw Groq SDK instead of LangChain?**
-Fewer dependencies, full control over prompts and retry logic, easier to debug, and more honest to explain in an interview.
-
-**Why temperature=0?**
-Deterministic, reproducible outputs.
-
----
 
 ## License
 
-This project is licensed under the [MIT License](./LICENSE).
+[MIT](./LICENSE)

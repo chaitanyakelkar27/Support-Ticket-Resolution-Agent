@@ -97,9 +97,3 @@ def check_deterministic_escalation(issue: str, subject: str = "") -> Optional[di
                 }
 
     return None
-
-
-def is_injection_attempt(text: str) -> bool:
-    """Quick check specifically for prompt injection patterns."""
-    normalized = _normalize(text)
-    return any(_contains(p, normalized) for p in INJECTION_PATTERNS)

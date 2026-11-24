@@ -33,7 +33,7 @@ class SupportTriageAgent:
     
     Lifecycle:
         agent = SupportTriageAgent()
-        agent.initialize()                    # builds/loads index
+        agent.initialize()                    # builds the TF-IDF index
         result = agent.process_ticket(...)    # process one ticket
         agent.finalize(total, replied, escalated, errors)  # write summary
     """
@@ -45,14 +45,11 @@ class SupportTriageAgent:
         self.classifier = Classifier(groq_client)
         self.generator = Generator(groq_client)
 
-    def initialize(self, force_rebuild_index: bool = False, lightweight: bool = False) -> None:
-        """Initialize the retriever and build/load the FAISS index."""
+    def initialize(self) -> None:
+        """Initialize the retriever and build the in-memory TF-IDF index."""
         logger.info("Initializing Support Triage Agent...")
         self.retriever = CorpusRetriever()
-        self.retriever.build_or_load_index(
-            force_rebuild=force_rebuild_index,
-            lightweight=lightweight,
-        )
+        self.retriever.build_index()
         logger.info("Agent initialized and ready.")
 
     def process_ticket(
