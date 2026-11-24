@@ -130,8 +130,8 @@ def save_output_csv(df: pd.DataFrame, path: Path) -> None:
 def main() -> None:
     args = parse_args()
 
-    # Load environment variables from .env if present
-    load_dotenv()
+    # Load code/.env (wins over variables already set in the shell)
+    load_dotenv(dotenv_path=CODE_DIR / ".env", override=True)
 
     # Setup logging
     setup_logging(verbose=args.verbose)

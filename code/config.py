@@ -6,8 +6,9 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env BEFORE reading any os.environ values
-load_dotenv()
+# Load code/.env BEFORE reading any os.environ values. override=True so the .env
+# file wins over stale variables already set in the shell.
+load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env", override=True)
 
 # ── Repository root (two levels up from code/) ────────────────────────────────
 REPO_ROOT = Path(__file__).resolve().parent.parent
