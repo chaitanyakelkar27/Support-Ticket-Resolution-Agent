@@ -17,8 +17,8 @@ from groq import Groq
 
 from config import GROQ_MODEL, MAX_TOKENS_GENERATION, LLM_TEMPERATURE
 from json_utils import parse_json_object
-from llm_utils import call_with_retry
-from prompts import GENERATION_SYSTEM_PROMPT, GENERATION_USER_PROMPT, ESCALATION_RESPONSE_TEMPLATE
+from llm_utils import call_with_retry, FatalLLMError
+from prompts import INVALID_REPLY_SYSTEM_PROMPT, GENERATION_SYSTEM_PROMPT, GENERATION_USER_PROMPT, ESCALATION_RESPONSE_TEMPLATE
 
 logger = logging.getLogger(__name__)
 
@@ -88,11 +88,40 @@ class Generator:
 
             return self._parse_response(raw_text)
 
+        except FatalLLMError:
+            raise
         except Exception as e:
             logger.error(f"Groq API error in generator: {e}")
             return GenerationResult(
                 response=ESCALATION_RESPONSE_TEMPLATE,
                 justification="API error during generation — response defaulted to escalation message",
+                is_insufficient=True,
+                error=str(e),
+            )
+
+    def generate_invalid_reply(self, issue: str) -> GenerationResult:
+        """Short reply for pleasantries / off-topic messages (no retrieval)."""
+        try:
+            response = call_with_retry(
+                lambda: self.client.chat.completions.create(
+                    model=GROQ_MODEL,
+                    messages=[
+                        {"role": "system", "content": INVALID_REPLY_SYSTEM_PROMPT},
+                        {"role": "user", "content": issue or "(empty message)"},
+                    ],
+                    temperature=LLM_TEMPERATURE,
+                    max_tokens=MAX_TOKENS_GENERATION,
+                ),
+                what="Invalid-reply call",
+            )
+            return self._parse_response(response.choices[0].message.content.strip())
+        except FatalLLMError:
+            raise
+        except Exception as e:
+            logger.error(f"Groq API error in invalid-reply: {e}")
+            return GenerationResult(
+                response=ESCALATION_RESPONSE_TEMPLATE,
+                justification="API error while replying to non-support message",
                 is_insufficient=True,
                 error=str(e),
             )

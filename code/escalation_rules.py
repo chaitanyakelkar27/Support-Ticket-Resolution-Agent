@@ -19,12 +19,14 @@ from typing import Optional
 # ── High-risk keyword sets ────────────────────────────────────────────────────
 # Each tuple: (set_of_patterns, escalation_reason, product_area)
 
-# Only escalate truly dangerous fraud — not general disputes the docs can handle
+# Only escalate truly dangerous fraud — not general disputes the docs can handle.
+# Lost/stolen card questions are deliberately NOT here: the Visa docs cover
+# how to report them, so they should be answered, not escalated.
 FRAUD_PATTERNS = {
     "unauthorized charge", "unauthorized transaction", "fraudulent charge",
-    "card compromised", "card stolen",
+    "card compromised",
     "this was not me", "that was not me", "i didn't make this",
-    "stolen card", "report fraud",
+    "report fraud",
 }
 
 # Account security — these truly need human verification

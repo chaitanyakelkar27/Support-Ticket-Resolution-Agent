@@ -36,10 +36,10 @@ RUN_LOG_PATH = LOG_DIR / "run.log"      # Python logging output (INFO/DEBUG line
 
 # ── Model configuration ───────────────────────────────────────────────────────
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 # EMBEDDING_MODEL removed — now using TF-IDF (no neural model needed)
-MAX_TOKENS_TRIAGE = 600
-MAX_TOKENS_GENERATION = 800
+MAX_TOKENS_TRIAGE = 1500        # headroom: gpt-oss reasoning tokens count against this
+MAX_TOKENS_GENERATION = 2000
 LLM_TEMPERATURE = 0.0                           # Deterministic outputs
 LLM_SEED = 42
 
@@ -47,10 +47,11 @@ LLM_SEED = 42
 # CPU_THREAD_LIMIT and EMBEDDING_BATCH_SIZE removed — TF-IDF is lightweight.
 
 # ── Retrieval configuration ───────────────────────────────────────────────────
-CHUNK_SIZE = 300            # characters per chunk (reduced for memory efficiency)
-CHUNK_OVERLAP = 50          # overlap to preserve sentence boundaries
+CHUNK_SIZE = 1000           # target characters per chunk
+MIN_CHUNK_CHARS = 80        # drop tiny fragments (nav links, headings only)
 TOP_K_RETRIEVAL = 5         # number of chunks to retrieve per query
 DOMAIN_SCORE_BONUS = 0.3   # boost for chunks matching declared company domain
+MAX_CHUNKS_PER_FILE = 2     # diversity cap per source article
 MIN_RELEVANCE_SCORE = 0.1   # raw TF-IDF cosine below this = not relevant enough to answer from
 
 # ── Domain labels (must match company column values exactly) ──────────────────

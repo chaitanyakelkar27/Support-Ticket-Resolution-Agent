@@ -1,9 +1,10 @@
 """
-retriever.py — Lightweight in-memory retrieval using hardcoded knowledge base.
+retriever.py — Lightweight in-memory TF-IDF retrieval over the support corpus.
 
-Architecture (thermal-safe, zero file I/O):
-  1. Load curated knowledge chunks from knowledge_base.py (instant)
-  2. Build TF-IDF sparse matrix in memory (< 1 second, ~30 docs)
+Architecture (thermal-safe, no neural models):
+  1. Load and chunk the markdown corpus in data/ (corpus_loader.py);
+     fall back to the curated knowledge_base.py if data/ is missing
+  2. Build a TF-IDF sparse matrix in memory (a few seconds)
   3. Retrieve: Query → TF-IDF vector → cosine similarity → domain boost → top-k
 """
 import logging
@@ -14,8 +15,9 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from config import (
     TOP_K_RETRIEVAL,
-    DOMAIN_SCORE_BONUS, DOMAIN_UNKNOWN, MIN_RELEVANCE_SCORE,
+    DOMAIN_SCORE_BONUS, DOMAIN_UNKNOWN, MIN_RELEVANCE_SCORE, MAX_CHUNKS_PER_FILE,
 )
+from corpus_loader import load_corpus
 from knowledge_base import KNOWLEDGE_BASE
 
 logger = logging.getLogger(__name__)
@@ -36,13 +38,16 @@ class CorpusRetriever:
     def build_or_load_index(self, force_rebuild: bool = False, lightweight: bool = False):
         """Build TF-IDF index from the hardcoded knowledge base — instant."""
         self.lightweight_mode = lightweight
-        self.metadata = KNOWLEDGE_BASE
+        self.metadata = load_corpus()
+        if not self.metadata:
+            logger.warning("Corpus in data/ not found or empty — falling back to curated knowledge base")
+            self.metadata = KNOWLEDGE_BASE
 
         texts = [c["text"] for c in self.metadata]
-        logger.info(f"Building TF-IDF index over {len(texts)} curated knowledge chunks...")
+        logger.info(f"Building TF-IDF index over {len(texts)} chunks...")
 
         self.vectorizer = TfidfVectorizer(
-            max_features=5000,
+            max_features=100000,
             stop_words="english",
             ngram_range=(1, 2),
             sublinear_tf=True,
@@ -96,7 +101,18 @@ class CorpusRetriever:
             results.append(chunk)
 
         results.sort(key=lambda x: x["score"], reverse=True)
-        return results[:top_k]
+
+        # Limit chunks per source article so one long page can't fill every slot
+        selected, per_file = [], {}
+        for chunk in results:
+            src = chunk.get("source_file", "")
+            if per_file.get(src, 0) >= MAX_CHUNKS_PER_FILE:
+                continue
+            per_file[src] = per_file.get(src, 0) + 1
+            selected.append(chunk)
+            if len(selected) == top_k:
+                break
+        return selected
 
     def format_context(self, chunks: List[Dict[str, Any]]) -> str:
         """Format retrieved chunks into a readable context block for the LLM."""

@@ -20,6 +20,10 @@ def setup_logging(verbose: bool = False) -> None:
     """Configure logging to stdout and run.log (log.txt is reserved for the transcript)."""
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
+    # Windows consoles default to cp1252, which can't encode characters such as "→".
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
     level = logging.DEBUG if verbose else logging.INFO
     fmt = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 

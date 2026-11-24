@@ -17,7 +17,7 @@ from config import (
     DOMAIN_UNKNOWN,
 )
 from json_utils import parse_json_object
-from llm_utils import call_with_retry
+from llm_utils import call_with_retry, FatalLLMError
 from prompts import TRIAGE_SYSTEM_PROMPT, TRIAGE_USER_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -94,6 +94,8 @@ class Classifier:
 
             return self._parse_response(raw_text)
 
+        except FatalLLMError:
+            raise
         except Exception as e:
             logger.error(f"Groq API error in classifier: {e}")
             return TriageResult(

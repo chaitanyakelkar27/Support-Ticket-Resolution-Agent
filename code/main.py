@@ -33,6 +33,7 @@ from config import (  # noqa: E402
 )
 from agent import SupportTriageAgent  # noqa: E402
 from logger import TranscriptLogger, setup_logging  # noqa: E402
+from llm_utils import FatalLLMError  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +216,10 @@ def main() -> None:
             # Delay only after tickets that actually hit the Groq API (429 avoidance)
             if llm_calls and row_num < total:
                 time.sleep(5)
+
+        except FatalLLMError as e:
+            logger.error(f"Fatal API problem, aborting run: {e}")
+            sys.exit(1)
 
         except Exception as e:
             logger.error(f"[Ticket #{row_num:04d}] Unhandled error: {e}", exc_info=True)

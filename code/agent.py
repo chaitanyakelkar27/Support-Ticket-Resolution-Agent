@@ -128,6 +128,16 @@ class SupportTriageAgent:
                     triage_result.escalation_reason or "Escalated by triage agent"
                 )
 
+            elif triage_result.request_type == "invalid":
+                # ──────────────────────────────────────────────────────
+                # Stage 3c: Pleasantry / off-topic — short reply, no docs
+                # ──────────────────────────────────────────────────────
+                generation_result = self.generator.generate_invalid_reply(issue)
+                llm_calls += 1
+                if generation_result.is_insufficient:
+                    triage_result.status = "escalated"
+                    triage_result.escalation_reason = "Could not generate a reply"
+
             else:
                 # ──────────────────────────────────────────────────────
                 # Stage 3b: Retrieve relevant documentation
@@ -138,7 +148,7 @@ class SupportTriageAgent:
                     else None
                 )
                 # Build a rich query from issue + product area for better retrieval
-                retrieval_query = f"{triage_result.product_area} {subject} {issue}"[:2000]
+                retrieval_query = f"{subject} {issue}"[:2000]
 
                 retrieved_chunks = self.retriever.retrieve(
                     query=retrieval_query,
@@ -158,6 +168,11 @@ class SupportTriageAgent:
                         context_chunks_formatted=context_text,
                     )
                     llm_calls += 1
+                    # Use the corpus folder of the best match as product_area
+                    if not generation_result.is_insufficient:
+                        area = retrieved_chunks[0].get("product_area")
+                        if area:
+                            triage_result.product_area = area
                 else:
                     # Nothing relevant retrieved: don't let the LLM guess.
                     generation_result = GenerationResult(
